@@ -16,11 +16,8 @@ def load(project_dir=None, env=None, parsed=None):
     return config.load_config(project_dir, env=env, parsed=parsed)
 
 
-@pytest.fixture(autouse=True)
-def _isolate_user_config(tmp_path, monkeypatch):
-    """Never read the host's real user configuration."""
-    monkeypatch.setattr(config, "USER_CONFIG",
-                        tmp_path / "missing-user-config.toml")
+def user_config(home):
+    return home / ".config" / "pic" / "config.toml"
 
 
 # --- defaults -------------------------------------------------------
@@ -60,24 +57,21 @@ image = "registry.example/pi:1"
     assert cfg.oci_image == "registry.example/pi:1"
 
 
-def test_user_toml_applied_without_project(tmp_path, monkeypatch):
-    user = tmp_path / "user.toml"
-    write_toml(user, """
+def test_user_toml_applied_without_project(tmp_path):
+    write_toml(user_config(tmp_path), """
 [backend.guix]
 channels = ["/home/tester/projs/meex"]
 """)
-    monkeypatch.setattr(config, "USER_CONFIG", user)
-    cfg = load()
+    cfg = load(env={"HOME": str(tmp_path)})
     assert cfg.guix_channels == ["/home/tester/projs/meex"]
 
 
-def test_project_toml_wins_over_user(tmp_path, monkeypatch):
-    user = tmp_path / "user.toml"
-    write_toml(user, '[pic]\nbackend = "guix"\n')
+def test_project_toml_wins_over_user(tmp_path):
+    write_toml(user_config(tmp_path), '[pic]\nbackend = "guix"\n')
     write_toml(tmp_path / "proj" / ".pic" / "config.toml",
                '[pic]\nbackend = "oci"\n')
-    monkeypatch.setattr(config, "USER_CONFIG", user)
-    cfg = load(project_dir=str(tmp_path / "proj"))
+    cfg = load(project_dir=str(tmp_path / "proj"),
+               env={"HOME": str(tmp_path)})
     assert cfg.backend == "oci"
 
 

@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import resources
-from .util import die
+from .util import die, expand_path
 
-USER_CONFIG = Path("~/.config/pic/config.toml").expanduser()
+USER_CONFIG = "~/.config/pic/config.toml"
 PROJECT_CONFIG = ".pic/config.toml"
 
 #: Default paths shared into the container (existing ones only; `~`, $HOME
@@ -162,7 +162,8 @@ def load_config(project_dir=None, env=None, parsed=None):
     """Load and merge the configuration.  Parsed is the cli.Parsed result."""
     env = env if env is not None else os.environ
     cfg = Config()
-    _apply_toml(cfg, _read_toml(USER_CONFIG), USER_CONFIG)
+    user_config = Path(expand_path(USER_CONFIG, env))
+    _apply_toml(cfg, _read_toml(user_config), user_config)
     if project_dir:
         _apply_toml(cfg, _read_toml(Path(project_dir) / PROJECT_CONFIG),
                     PROJECT_CONFIG)
