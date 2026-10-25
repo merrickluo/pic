@@ -23,6 +23,8 @@ import hashlib
 import os
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 from ..spec import ProjectEnv
@@ -142,12 +144,17 @@ class GuixBackend(Backend):
         argv = ["guix", "shell", f"--root={profile}"]
         argv += self._package_args(spec, config, env)
         argv += ["--", "true"]
+        print("pic: building agent profile (inputs changed); "
+              "this can take a while...", file=sys.stderr, flush=True)
+        start = time.monotonic()
         try:
             subprocess.run(argv, check=True)
         except subprocess.CalledProcessError as e:
             raise PicError(
                 f"pic: building the agent profile failed "
                 f"(guix exited {e.returncode})") from e
+        print(f"pic: profile ready ({time.monotonic() - start:.0f}s)",
+              file=sys.stderr, flush=True)
         prune_stale_bases(profile)
 
     def build_argv(self, spec, config, env):

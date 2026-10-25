@@ -255,6 +255,25 @@ def test_prepare_skips_existing_profile(tmp_path, monkeypatch):
     assert calls == []
 
 
+def test_prepare_reports_build_on_stderr(tmp_path, monkeypatch, capsys):
+    cfg, env = cached_setup(tmp_path)
+    monkeypatch.setattr(subprocess, "run", fake_run([]))
+    GuixBackend().prepare(spec(), cfg, env)
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "building agent profile" in err
+    assert "profile ready" in err
+
+
+def test_prepare_silent_when_profile_cached(tmp_path, monkeypatch, capsys):
+    cfg, env = cached_setup(tmp_path)
+    backend = GuixBackend()
+    fake_profile(profile_arg(backend.build_argv(spec(), cfg, env)))
+    monkeypatch.setattr(subprocess, "run", fake_run([]))
+    backend.prepare(spec(), cfg, env)
+    assert capsys.readouterr() == ("", "")
+
+
 def test_prepare_build_failure_raises(tmp_path, monkeypatch):
     cfg, env = cached_setup(tmp_path)
 
