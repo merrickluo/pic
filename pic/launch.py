@@ -3,11 +3,47 @@
 import os
 import shlex
 import shutil
+import signal
+import subprocess
+import sys
 
 from .backends import BACKENDS, select_backend
 from .config import load_config
 from .spec import assemble, inner_command
 from .util import PicError, die
+
+_OSC7577_BRIDGE_PRESERVES = ("^PIC_OSC7577_TOKEN$", "^PIC_HOST_PID$")
+
+
+def _should_bridge_osc7577(spec, env):
+    return (
+        bool(env.get("OSC7577_TOKEN"))
+        and bool(spec.command)
+        and os.path.basename(spec.command[0]) == "pi"
+    )
+
+
+def _run_bridged(binary, argv, child_env):
+    """Run the container as a child process so `pic` stays alive as the
+    host owning process for OSC 7577 session restore."""
+    proc = subprocess.Popen([binary] + argv[1:], env=child_env)
+    prev_handlers = {}
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        def _forward(signum, _frame):
+            if proc.poll() is None:
+                try:
+                    proc.send_signal(signum)
+                except ProcessLookupError:
+                    pass
+        prev_handlers[sig] = signal.signal(sig, _forward)
+    try:
+        rc = proc.wait()
+    finally:
+        for sig, handler in prev_handlers.items():
+            signal.signal(sig, handler)
+    if rc < 0:
+        sys.exit(128 + (-rc))
+    sys.exit(rc)
 
 
 def config_project_dir(parsed, env):
@@ -48,11 +84,24 @@ def run_pic(parsed, env=None):
 def launch(backend, spec, config, env=None):
     """Run the container command assembled by BACKEND; never returns."""
     env = env if env is not None else os.environ
-    argv = backend.build_argv(spec, config, env)
+    bridge = _should_bridge_osc7577(spec, env)
+    if bridge:
+        child_env = dict(env)
+        token = child_env.pop("OSC7577_TOKEN")
+        child_env["PIC_OSC7577_TOKEN"] = token
+        child_env["PIC_HOST_PID"] = str(os.getpid())
+        for pattern in _OSC7577_BRIDGE_PRESERVES:
+            if pattern not in spec.preserves:
+                spec.preserves.append(pattern)
+        argv = backend.build_argv(spec, config, child_env)
+    else:
+        argv = backend.build_argv(spec, config, env)
     binary = shutil.which(argv[0])
     if binary is None:
         die(f"pic: command not found: {argv[0]}")
     os.chdir(spec.workspace)
+    if bridge:
+        _run_bridged(binary, argv, child_env)
     os.execv(binary, [binary] + argv[1:])
 
 
