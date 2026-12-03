@@ -46,6 +46,7 @@ class Config:
     command: str = "pi"                        # default inner command
     extra_shares: list[str] = field(default_factory=list)
     extra_preserves: list[str] = field(default_factory=list)
+    env_set: dict[str, str] = field(default_factory=dict)
     runtime: str | None = None                 # --runtime / PIC_RUNTIME
     no_project: bool = False
 
@@ -102,6 +103,11 @@ def _apply_toml(cfg, data, source):
     env = data.get("env", {})
     if "preserve" in env:
         cfg.extra_preserves += [str(r) for r in _as_list(env["preserve"])]
+    if "set" in env:
+        if not isinstance(env["set"], dict):
+            die(f"pic: bad configuration file {source}: [env.set] must be a table")
+        for key, value in env["set"].items():
+            cfg.env_set[str(key)] = str(value)
     guix = data.get("backend", {}).get("guix", {})
     if "manifest" in guix:
         cfg.guix_manifest = str(guix["manifest"])

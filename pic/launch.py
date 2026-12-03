@@ -1,6 +1,7 @@
 """Orchestration: config -> backend selection -> spec -> exec."""
 
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -76,33 +77,52 @@ def run_pic(parsed, env=None):
     except PicError as e:
         die(str(e))
     if parsed.dry_run:
-        print(shlex.join(backend.build_argv(spec, config, env)))
+        dry_env = _apply_env_set(spec, config, env) or env
+        print(shlex.join(backend.build_argv(spec, config, dry_env)))
         return 0
     launch(backend, spec, config, env)
+
+
+def _apply_env_set(spec, config, env):
+    """Apply config.env_set to a copy of ENV and register exact preserves.
+
+    Returns the modified env dict, or None when config.env_set is empty.
+    """
+    if not config.env_set:
+        return None
+    child_env = dict(env)
+    for key, value in config.env_set.items():
+        child_env[key] = value
+        pattern = f"^{re.escape(key)}$"
+        if pattern not in spec.preserves:
+            spec.preserves.append(pattern)
+    return child_env
 
 
 def launch(backend, spec, config, env=None):
     """Run the container command assembled by BACKEND; never returns."""
     env = env if env is not None else os.environ
     bridge = _should_bridge_osc7577(spec, env)
+    child_env = _apply_env_set(spec, config, env)
     if bridge:
-        child_env = dict(env)
+        child_env = dict(env) if child_env is None else child_env
         token = child_env.pop("OSC7577_TOKEN")
         child_env["PIC_OSC7577_TOKEN"] = token
         child_env["PIC_HOST_PID"] = str(os.getpid())
         for pattern in _OSC7577_BRIDGE_PRESERVES:
             if pattern not in spec.preserves:
                 spec.preserves.append(pattern)
-        argv = backend.build_argv(spec, config, child_env)
-    else:
-        argv = backend.build_argv(spec, config, env)
+    argv = backend.build_argv(spec, config, child_env if child_env is not None else env)
     binary = shutil.which(argv[0])
     if binary is None:
         die(f"pic: command not found: {argv[0]}")
     os.chdir(spec.workspace)
     if bridge:
         _run_bridged(binary, argv, child_env)
-    os.execv(binary, [binary] + argv[1:])
+    if child_env is not None:
+        os.execve(binary, [binary] + argv[1:], child_env)
+    else:
+        os.execv(binary, [binary] + argv[1:])
 
 
 def list_backends():

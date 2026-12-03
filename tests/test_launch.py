@@ -143,3 +143,59 @@ def test_launch_with_osc7577_token_skips_bridge_for_non_pi_command(tmp_path, mon
     assert calls == [("/bin/true", ["/bin/true"])]
     assert "^PIC_OSC7577_TOKEN$" not in backend.seen_spec.preserves
 
+
+def test_launch_with_env_set_injects_and_preserves(tmp_path, monkeypatch):
+    spec = RuntimeSpec(
+        workspace=tmp_path,
+        shares=[tmp_path],
+        preserves=[],
+        runtime=None,
+        project=None,
+        command=["pi"],
+    )
+    backend = _FakeBackend(["/bin/true"])
+    calls = []
+    monkeypatch.setattr("shutil.which", lambda cmd: cmd)
+    monkeypatch.setattr(
+        os, "execve", lambda binary, argv, env: calls.append((binary, argv, dict(env)))
+    )
+
+    cfg = Config(env_set={"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://127.0.0.1:9222"})
+    launch(backend, spec, cfg, env={"PATH": "/bin"})
+
+    assert "^PLAYWRIGHT_MCP_CDP_ENDPOINT$" in backend.seen_spec.preserves
+    assert backend.seen_env["PLAYWRIGHT_MCP_CDP_ENDPOINT"] == "http://127.0.0.1:9222"
+    assert calls == [(
+        "/bin/true",
+        ["/bin/true"],
+        {"PATH": "/bin", "PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://127.0.0.1:9222"},
+    )]
+
+
+def test_launch_with_env_set_and_bridge_merges_into_child_env(tmp_path, monkeypatch):
+    spec = RuntimeSpec(
+        workspace=tmp_path,
+        shares=[tmp_path],
+        preserves=[],
+        runtime=None,
+        project=None,
+        command=["pi"],
+    )
+    backend = _FakeBackend([
+        sys.executable,
+        "-c",
+        (
+            "import os, sys; "
+            "assert os.environ['PLAYWRIGHT_MCP_CDP_ENDPOINT'] == 'http://127.0.0.1:9222'; "
+            "assert os.environ['PIC_OSC7577_TOKEN'] == 'tok'; "
+            "sys.exit(0)"
+        ),
+    ])
+    monkeypatch.setattr("shutil.which", lambda cmd: cmd)
+    cfg = Config(env_set={"PLAYWRIGHT_MCP_CDP_ENDPOINT": "http://127.0.0.1:9222"})
+    with pytest.raises(SystemExit) as exc:
+        launch(backend, spec, cfg, env={"OSC7577_TOKEN": "tok"})
+
+    assert exc.value.code == 0
+    assert "^PLAYWRIGHT_MCP_CDP_ENDPOINT$" in backend.seen_spec.preserves
+

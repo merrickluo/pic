@@ -60,6 +60,9 @@ add = ["/path/to/share"]    # extra paths shared into the container
 [env]
 preserve = ["^MYCORP_"]     # extra env var regexps passed through
 
+[env.set]
+FOO = "bar"                 # static env vars injected into the container
+
 [backend.guix]
 manifest = "/path/to/manifest.scm"         # default: ~/.config/pic/manifest.scm, else shipped example
 channels = ["/path/to/your-channel"]        # -L args for the manifest

@@ -191,3 +191,37 @@ preserve = ["^PROJ_"]
     cfg = load(project_dir=str(tmp_path), env=env, parsed=parsed)
     assert cfg.extra_shares == ["/proj", "/env", "/cli"]
     assert cfg.extra_preserves == ["^PROJ_", "^ENV_", "^CLI_"]
+
+
+# --- [env.set] ------------------------------------------------------
+
+def test_env_set_default_empty():
+    assert load().env_set == {}
+
+
+def test_env_set_user_and_project_merge(tmp_path):
+    write_toml(user_config(tmp_path), """
+[env.set]
+FOO = "from-user"
+BAR = "user-only"
+""")
+    write_toml(tmp_path / "proj" / ".pic" / "config.toml", """
+[env.set]
+FOO = "from-project"
+BAZ = "proj-only"
+""")
+    cfg = load(project_dir=str(tmp_path / "proj"),
+               env={"HOME": str(tmp_path)})
+    assert cfg.env_set == {
+        "FOO": "from-project",
+        "BAR": "user-only",
+        "BAZ": "proj-only",
+    }
+
+
+def test_env_set_rejects_non_table(tmp_path, capsys):
+    write_toml(tmp_path / ".pic" / "config.toml", '[env]\nset = "FOO=bar"\n')
+    with pytest.raises(SystemExit) as exc:
+        load(project_dir=str(tmp_path))
+    assert exc.value.code == 1
+    assert "env.set" in capsys.readouterr().err
